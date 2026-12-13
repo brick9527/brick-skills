@@ -7,7 +7,7 @@
 | 技能 | 说明 | 版本 |
 |------|------|------|
 | [doc-governance](skills/doc-governance) | 项目文档全生命周期治理：编号排序、版本留痕、多格式归档、根目录索引、AGENTS.md 同步检查 | 0.1.6 |
-| [de-ai-rewrite](skills/de-ai-rewrite) | 去除文本 AI 味：只改说法不改事实，删套话、补细节，按三列对照输出；含例子库与机械核对脚本 | 1.2.0 |
+| [de-ai-rewrite](skills/de-ai-rewrite) | 去除文本 AI 味：只改说法不改事实，删套话、补细节，按三列对照输出；含例子库与机械核对脚本 | 1.2.1 |
 
 ## 快速开始
 

@@ -24,6 +24,16 @@
 
 ---
 
+## [0.3.1] - 2026-12-14
+
+### Removed
+- 移除 `de-ai-rewrite/references/prompt-archive-V1.2.md`：内容已并入 SKILL.md，且保留旧编号（09 类）与 `[[examples]]` 双链，会与现行规则冲突
+
+### Changed
+- `de-ai-rewrite` 版本升至 1.2.1，仓库版本升至 0.3.1
+
+---
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
