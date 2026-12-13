@@ -7,6 +7,7 @@
 | 技能 | 说明 | 版本 |
 |------|------|------|
 | [doc-governance](skills/doc-governance) | 项目文档全生命周期治理：编号排序、版本留痕、多格式归档、根目录索引、AGENTS.md 同步检查 | 0.1.6 |
+| [de-ai-rewrite](skills/de-ai-rewrite) | 去除文本 AI 味：只改说法不改事实，删套话、补细节，按三列对照输出；含例子库与机械核对脚本 | 1.2.0 |
 
 ## 快速开始
 
@@ -15,6 +16,7 @@
 ```text
 /plugin marketplace add brick9527/brick-skills
 /plugin install doc-governance@brick-skills
+/plugin install de-ai-rewrite@brick-skills
 ```
 
 ### 方式二：复制目录安装
@@ -46,10 +48,14 @@ python scripts/package_skill.py --all            # 全部技能
 ```
 brick-skills/
 ├── skills/                     # 技能集合，一个目录一个技能
-│   └── doc-governance/         # 技能目录名 = frontmatter name
-│       ├── SKILL.md            # 技能入口：何时用 + 怎么做
-│       ├── scripts/            # 运行时脚本
-│       └── assets/             # 模板等静态资源
+│   ├── doc-governance/         # 技能目录名 = frontmatter name
+│   │   ├── SKILL.md            # 技能入口：何时用 + 怎么做
+│   │   ├── scripts/            # 运行时脚本
+│   │   └── assets/             # 模板等静态资源
+│   └── de-ai-rewrite/
+│       ├── SKILL.md
+│       ├── references/         # 例子库、原始提示词归档
+│       └── scripts/
 ├── template/                   # 新建技能模板
 ├── scripts/                    # 仓库级工具（不随技能分发）
 │   ├── validate_skills.py      # 结构、frontmatter、marketplace 一致性校验

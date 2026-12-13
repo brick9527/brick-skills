@@ -24,6 +24,23 @@
 
 ---
 
+## [0.3.0] - 2026-12-14
+
+### Added
+- 新增技能 `de-ai-rewrite` v1.2.0：去除文本 AI 味的改写规范，含执行顺序、硬边界、禁止项、正向要求、冲突处置、自检、输出格式与文体档位
+- `references/examples.md`：按规则编号收录真实改写对照，含“过度改写”护栏条目
+- `references/prompt-archive-V1.2.md`：原始提示词归档，便于追溯措辞
+- `scripts/check_rewrite.py`：机械核对改动率、禁用词残留与连续等长句
+
+### Changed
+- README 技能清单、安装示例与目录树补充 de-ai-rewrite
+- `.claude-plugin/marketplace.json` 登记 de-ai-rewrite，仓库版本升至 0.3.0
+
+### Fixed
+- 统一例子库编号：抽象判断无具体归为 06 类、过度改写归为 08 类，与规则表一致
+
+---
+
 ## [0.2.0] - 2026-12-13
 
 ### Changed

@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "brick9527 的个人 Agent Skills 合集",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "plugins": [
     {
@@ -15,6 +15,15 @@
       "strict": false,
       "skills": [
         "./skills/doc-governance"
+      ]
+    },
+    {
+      "name": "de-ai-rewrite",
+      "description": "去除文本 AI 味：只改说法不改事实，删套话、补细节，按三列对照输出",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/de-ai-rewrite"
       ]
     }
   ]
