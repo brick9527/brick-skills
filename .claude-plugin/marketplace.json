@@ -1,0 +1,21 @@
+{
+  "name": "brick-skills",
+  "owner": {
+    "name": "brick9527"
+  },
+  "metadata": {
+    "description": "brick9527 的个人 Agent Skills 合集",
+    "version": "0.2.0"
+  },
+  "plugins": [
+    {
+      "name": "doc-governance",
+      "description": "项目文档全生命周期治理：编号排序、版本留痕、多格式归档与根目录索引",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/doc-governance"
+      ]
+    }
+  ]
+}

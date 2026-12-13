@@ -1,86 +1,98 @@
-# doc-governance
+# brick-skills
 
-> 项目文档全生命周期治理规范 — 约定项目文件夹下文档的开发、变更、编写、删除行为，确保文档有序、可追溯、可索引。
+> 我的 Agent Skills 合集：每个技能一个自包含目录，按 [Agent Skills 规范](https://github.com/anthropics/skills) 组织，可直接用于 Claude Code、豆包办公等支持 SKILL.md 的客户端。
 
-## 功能特性
+## 技能清单
 
-| 模块 | 说明 |
-|------|------|
-| 编号排序 | 文件夹和业务文档统一 `NN_` 前缀编号，行业规范文件例外 |
-| 版本管理 | 文件名格式 `名称-V主.次-YYMMDD.ext`，版本+日期双标识 |
-| 变更留痕 | 禁止原地修改，新建版本迭代；维护版本日志（新增/变更/删除 + 修改时间） |
-| 分类归档 | 同类文件归入编号文件夹，根目录保持干净 |
-| 根目录索引 | `00_索引.md` 列出所有文档最新版清单 |
-| AGENTS.md 同步 | 检查项目规范文件是否包含文档治理约定，提示用户更新 |
+| 技能 | 说明 | 版本 |
+|------|------|------|
+| [doc-governance](skills/doc-governance) | 项目文档全生命周期治理：编号排序、版本留痕、多格式归档、根目录索引、AGENTS.md 同步检查 | 0.1.6 |
 
-## 目录结构
+## 快速开始
 
-```
-doc-governance/
-├── SKILL.md                          # 技能主文件（核心规范与工作流程）
-├── README.md                         # 项目说明
-├── CHANGELOG.md                      # 变更日志（内部维护，不发布）
-├── 00_项目版本管理.md                # 项目版本演进记录（内部维护，不发布）
-├── .gitignore                        # Git 忽略规则
-├── scripts/                          # 运行时脚本（随技能发布）
-│   ├── validate_project.py           # 校验项目文档规范符合度
-│   ├── generate_index.py            # 扫描生成/更新根目录索引
-│   └── create_version.py             # 基于最新版创建新版本文件
-├── assets/                           # 模板资源（随技能发布）
-│   └── templates/
-│       ├── version-log-template.md    # 版本日志模板
-│       └── index-template.md          # 索引模板
-├── dev/                              # 开发工具（不发布）
-│   └── package_release.py            # 打包发布脚本
-└── output/                           # 打包输出（Git 忽略）
-    └── doc-governance-vX.Y.Z.zip
+### 方式一：Claude Code 插件
+
+```text
+/plugin marketplace add brick9527/brick-skills
+/plugin install doc-governance@brick-skills
 ```
 
-## 安装方式
+### 方式二：复制目录安装
 
-将 `doc-governance` 文件夹复制到技能目录即可自动加载：
+技能之间互不依赖，复制需要的单个技能目录即可。常见客户端技能目录：
 
+| 客户端 | 技能目录 |
+|--------|----------|
+| 豆包办公（Windows） | `%LOCALAPPDATA%\Doubao\User Data\Default\.doubao\agent_mode\workspace\.user_skills\` |
+| Claude Code | `~/.claude/skills/` |
+| 其他支持 Agent Skills 的客户端 | 按客户端文档指定的 skills 目录 |
+
+```powershell
+# 例：安装 doc-governance 到豆包办公
+Copy-Item -Recurse skills\doc-governance "$env:LOCALAPPDATA\Doubao\User Data\Default\.doubao\agent_mode\workspace\.user_skills\"
 ```
-~/.doubao/agent_mode/workspace/.user_skills/doc-governance/
-```
 
-## 脚本工具
-
-### validate_project.py — 规范校验
+### 方式三：打包分发
 
 ```bash
-python scripts/validate_project.py <项目根目录>
+python scripts/package_skill.py doc-governance   # 单个技能
+python scripts/package_skill.py --all            # 全部技能
 ```
 
-扫描项目目录，检查命名规范、版本号格式、缺失的版本日志、索引状态、AGENTS.md 同步状态等。
+压缩包输出到 `output/<技能名>-v<版本号>.zip`，解压后可直接放入客户端技能目录。
 
-### generate_index.py — 生成索引
+## 仓库结构
+
+```
+brick-skills/
+├── skills/                     # 技能集合，一个目录一个技能
+│   └── doc-governance/         # 技能目录名 = frontmatter name
+│       ├── SKILL.md            # 技能入口：何时用 + 怎么做
+│       ├── scripts/            # 运行时脚本
+│       └── assets/             # 模板等静态资源
+├── template/                   # 新建技能模板
+├── scripts/                    # 仓库级工具（不随技能分发）
+│   ├── validate_skills.py      # 结构、frontmatter、marketplace 一致性校验
+│   ├── package_skill.py        # 打包技能
+│   └── skill_utils.py          # 公共解析函数
+├── docs/                       # 仓库自身文档
+├── .claude-plugin/
+│   └── marketplace.json        # Claude Code 插件市场清单
+├── .github/workflows/          # 推送与 PR 自动校验
+├── CHANGELOG.md
+└── LICENSE
+```
+
+`skills/` 只放一层技能目录，不再按主题分组：技能数量增长后依然能靠 `name` 和 `description` 直接检索，避免多一层无意义的分类。
+
+## 新增技能
+
+1. 复制 `template/` 为 `skills/<技能名>/`，目录名用小写 kebab-case。
+2. 填写 `SKILL.md` 的 frontmatter：`name` 必须与目录名一致，`description` 写清触发场景。
+3. 脚本放 `scripts/`，模板放 `assets/`，在 `SKILL.md` 中用相对路径引用。
+4. 运行校验：
 
 ```bash
-python scripts/generate_index.py <项目根目录>
+python scripts/validate_skills.py
 ```
 
-自动识别所有符合命名规范的文档，按文档分组取最新版本，生成/更新根目录 `00_索引.md`。
+5. 同步更新三处：本文件「技能清单」、`.claude-plugin/marketplace.json`、`CHANGELOG.md`。
+6. 提交后按仓库版本打 tag（`vX.Y.Z`）。
 
-### create_version.py — 创建新版本
+## 编写约定
 
-```bash
-python scripts/create_version.py <源文件路径> [--minor|--major]
-```
+- **description 决定路由**：写「做什么 + 什么时候用」，带上用户可能说出的关键词；不要写成功能介绍。
+- **SKILL.md 只保主干**：核心流程写在主文件，长资料拆到 `references/`，并在主文件说明何时读取。
+- **脚本零依赖优先**：必须依赖第三方库时，在 `SKILL.md` 写清安装命令。
+- **技能自包含**：不跨技能引用文件，复制单个目录即可独立工作。
+- **一个技能一件事**：职责过宽时拆成多个技能，让路由更准。
 
-基于最新版文件复制生成新版本文件，自动递增版本号并填充当天日期。默认次版本号 +0.1，加 `--major` 升主版本号。
+## 版本管理
 
-## 命名规范速查
+- 仓库整体遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，发布打 tag `vX.Y.Z`。
+- 单个技能版本写在 `SKILL.md` 的 `metadata.version`，并同步到 README 技能清单。
+- 所有变更记录在 [CHANGELOG.md](CHANGELOG.md)，条目按技能标注。
 
-```
-文件夹：    01_需求文档/  02_设计文档/  03_会议纪要/
-业务文档：  01_需求说明书-V1.0-261012.md
-技能文件：  00_索引.md  00_需求文档-版本管理.md
-例外文件：  AGENTS.md  README.md（不加编号）
-```
+## License
 
-## 版本
-
-当前版本：**v0.1.0**（2026-10-12）
-
-详见 [CHANGELOG.md](CHANGELOG.md)。
+[MIT](LICENSE)

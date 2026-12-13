@@ -1,9 +1,10 @@
 # Changelog
 
-本项目所有重要变更均记录于此文件。
-
-格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/)，
+本仓库所有重要变更记录于此，格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
+
+`0.1.x` 为单技能仓库 `doc_governance` 时期，版本号即 doc-governance 技能版本；
+`0.2.0` 起升级为多技能合集 `brick-skills`，条目按技能标注。
 
 ---
 
@@ -22,6 +23,30 @@
 - 
 
 ---
+
+## [0.2.0] - 2026-12-13
+
+### Changed
+- 仓库由单技能 `doc_governance` 升级为多技能合集 `brick-skills`，GitHub 仓库同步改名
+- doc-governance 迁移至 `skills/doc-governance/`，仓库根目录只保留仓库级文件
+- 打包脚本由 `dev/package_release.py` 重构为 `scripts/package_skill.py`，支持单技能与全量打包，版本号取自 SKILL.md
+- CHANGELOG 改为仓库级记录，条目按技能标注
+
+### Added
+- `scripts/validate_skills.py`：技能结构、frontmatter、命名与 marketplace 一致性校验
+- `scripts/skill_utils.py`：frontmatter 解析与技能定位的公共函数（零第三方依赖）
+- `template/`：新建技能模板
+- `.claude-plugin/marketplace.json`：Claude Code 插件市场清单
+- `.github/workflows/validate.yml`：推送与 PR 自动校验
+- `LICENSE`（MIT）
+- doc-governance 的 `metadata.version` 与 `license` 字段
+
+### Removed
+- `dev/` 目录及旧打包脚本 `dev/package_release.py`
+
+---
+
+<!-- doc-governance 技能历史（单技能仓库时期） -->
 
 ## [0.1.6] - 2026-10-27
 
