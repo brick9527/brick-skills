@@ -11,7 +11,8 @@
 ## [Unreleased]
 
 ### Added
-- 
+- 新增 `release` GitHub Actions：推送 `v*` 标签且提交位于 `main` 时，自动校验版本号、分别打包全部技能，同时上传 Actions Artifacts 与 GitHub Release 附件
+- `scripts/extract_changelog.py`：从 CHANGELOG 提取指定版本段落作为 Release Notes，缺失时使用兜底说明
 
 ### Changed
 - 

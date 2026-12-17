@@ -105,6 +105,18 @@ python scripts/validate_skills.py
 - 单个技能版本写在 `SKILL.md` 的 `metadata.version`，并同步到 README 技能清单。
 - 所有变更记录在 [CHANGELOG.md](CHANGELOG.md)，条目按技能标注。
 
+### 自动发布
+
+推送 `vX.Y.Z` 标签后会触发 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
+
+1. 校验技能结构与 Python 脚本编译；
+2. 确认标签指向 `main` 上的提交，且 `.claude-plugin/marketplace.json` 的仓库版本号与标签一致；
+3. 用 `scripts/package_skill.py --all` 分别打包全部技能 zip；
+4. 同时上传为 Actions Artifacts 和 GitHub Release 附件；
+5. Release Notes 由 `scripts/extract_changelog.py` 从 CHANGELOG 对应版本段落提取。
+
+标签推送前需先把版本号、CHANGELOG、README 与 marketplace 清单更新到对应版本。
+
 ## License
 
 [MIT](LICENSE)

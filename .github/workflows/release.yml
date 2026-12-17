@@ -1,0 +1,91 @@
+name: release
+
+# 推送 vX.Y.Z 标签时发布：
+# 1. 校验技能结构与脚本编译
+# 2. 确认标签指向 main 上的提交，且仓库版本号与标签一致
+# 3. 分别打包 skills/ 下全部技能
+# 4. 上传 Actions Artifacts，并发布到 GitHub Release（Notes 取自 CHANGELOG）
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 校验技能结构与脚本
+        run: |
+          python scripts/validate_skills.py
+          python -m compileall -q skills scripts
+
+      - name: 确认标签提交位于 main
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "::error::标签 ${GITHUB_REF_NAME} 指向的提交不在 main 分支上，拒绝发布"
+            exit 1
+          fi
+
+      - name: 校验仓库版本号与标签一致
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+
+          tag_version = os.environ["TAG"].removeprefix("v")
+          with open(".claude-plugin/marketplace.json", encoding="utf-8") as f:
+              marketplace_version = json.load(f)["metadata"]["version"]
+
+          if marketplace_version != tag_version:
+              raise SystemExit(
+                  f"marketplace.json 版本 {marketplace_version} 与标签 {tag_version} 不一致"
+              )
+          print(f"版本号一致: {tag_version}")
+          PY
+
+      - name: 打包全部技能
+        run: python scripts/package_skill.py --all
+
+      - name: 上传 Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: skills-${{ github.ref_name }}
+          path: output/*.zip
+          if-no-files-found: error
+
+      - name: 提取 CHANGELOG 版本说明
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python scripts/extract_changelog.py "$TAG" --output release-notes.md
+
+      - name: 创建或更新 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，覆盖上传技能包"
+            gh release upload "$TAG" output/*.zip --clobber
+          else
+            gh release create "$TAG" output/*.zip \
+              --title "$TAG" \
+              --notes-file release-notes.md \
+              --verify-tag
+          fi
