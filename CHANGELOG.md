@@ -24,6 +24,20 @@
 
 ---
 
+## [0.4.0] - 2026-12-17
+
+### Added
+- 新增技能 `project-archive-audit` v0.1.0：豆包项目归档梳理。按本地会话轨迹建立项目文件夹与主会话的映射，调用 `im_mget_conversation` 核对项目状态，交叉验证后对已归档文件夹追加 `[已归档]` 标注，只改名不改动内部文件；兼容识别旧版 `（已归档）` 标注但不自动迁移
+- `scripts/scan_sessions.py`：只读扫描总目录与会话轨迹，输出主/次会话映射、空壳标记与同编号/近义目录关联；总目录通过 `--root` 传入（不写死盘符/目录），会话目录自动探测（`--sessions` / `DOUBAO_SESSIONS_DIR` 可覆盖），探测失败时提示向用户询问
+- `scripts/apply_archive.py`：按决策文件幂等改名，支持 `--dry-run` 演练、`--report` 输出报告与改名后文件数校验；总目录取 `--root` 或决策文件 `root`，均缺失时报错提示，不使用默认目录
+- `assets/templates/decisions-template.json`：决策文件模板
+
+### Changed
+- README 技能清单与 Claude Code 安装示例补充 project-archive-audit
+- `.claude-plugin/marketplace.json` 登记 project-archive-audit，仓库版本升至 0.4.0
+
+---
+
 ## [0.3.2] - 2026-12-15
 
 ### Added

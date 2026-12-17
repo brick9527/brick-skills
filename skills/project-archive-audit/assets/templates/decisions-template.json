@@ -1,0 +1,26 @@
+{
+  "root": "<项目总目录绝对路径>",
+  "decisions": [
+    {
+      "folder": "01_示例项目",
+      "action": "archive",
+      "reason": "对应主会话不可用（CONVERSATION_UNAVAILABLE），且非空壳、无替代目录",
+      "evidence": ["38400000000000001"]
+    },
+    {
+      "folder": "02_示例活跃项目",
+      "action": "keep",
+      "reason": "对应主会话仍返回 project_name，项目活跃"
+    },
+    {
+      "folder": "03_示例普通文件夹",
+      "action": "keep",
+      "reason": "无主会话映射，属于普通无项目对话"
+    },
+    {
+      "folder": "17_示例残留目录",
+      "action": "manual",
+      "reason": "仅剩 .keep 占位文件，疑似历史残留，待人工确认"
+    }
+  ]
+}
