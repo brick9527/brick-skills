@@ -39,6 +39,11 @@ def extract_section(changelog_text: str, version: str) -> str | None:
         return None
 
     body = "\n".join(collected).strip()
+    # 去掉段落末尾的分隔线，避免 Release Notes 尾部留一条孤立横线
+    lines = body.splitlines()
+    while lines and lines[-1].strip() in ("---", "***", "___", ""):
+        lines.pop()
+    body = "\n".join(lines).strip()
     return body or None
 
 
