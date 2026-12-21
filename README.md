@@ -9,7 +9,7 @@
 | [doc-governance](skills/doc-governance) | 项目文档全生命周期治理：编号排序、版本留痕、多格式归档、根目录索引、AGENTS.md 同步检查 | 0.1.6 |
 | [de-ai-rewrite](skills/de-ai-rewrite) | 去除文本 AI 味：只改说法不改事实，删套话、补细节，按三列对照输出；含例子库与机械核对脚本 | 1.2.2 |
 | [project-archive-audit](skills/project-archive-audit) | 豆包项目归档梳理：按会话与项目状态核对归档，给已归档文件夹追加 `[已归档]` 标注；只改名不动内部文件 | 0.1.0 |
-| [doc-to-md](skills/doc-to-md) | PDF / Word / Excel 原文转录为 Obsidian Markdown：PDF 多进程抽底稿 + 多章节并行归并加速，只转录不改写、定位口径分格式、不确定项单独成清单；含源文件画像与产物校验脚本 | 0.3.0 |
+| [doc-to-md](skills/doc-to-md) | PDF / Word / Excel 原文转录为 Obsidian Markdown：PDF 多进程抽底稿（带 CPU/内存安全上限）+ 多章节并行归并加速，只转录不改写、定位口径分格式、不确定项单独成清单；含源文件画像与产物校验脚本 | 0.3.1 |
 
 ## 快速开始
 

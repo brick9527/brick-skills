@@ -508,14 +508,94 @@ def split_chunks(total: int, workers: int) -> list[list[int]]:
     return chunks
 
 
-def resolve_workers(requested: int, total_pages: int) -> int:
-    """解析并行进程数：0=自动（页数≥40 时取 min(CPU 核数, 4)，否则 1）。"""
+HARD_MAX_WORKERS = 4           # 硬上限：任何情况下不超过 4 个抽取进程
+AUTO_WORKERS_MIN_PAGES = 40    # 小于该页数直接串行（起进程开销大于收益）
+WORKER_BASE_MEMORY_GB = 0.4    # 每个进程的基础内存预算（PyMuPDF + 页缓冲）
+PDF_MEMORY_SCALE_MAX_GB = 1.5  # 随 PDF 体积增加的每进程内存预算上限
+RESERVED_MEMORY_GB = 1.5       # 给系统与前台应用预留的内存
+UNKNOWN_MEMORY_CAP = 2         # 读不到内存信息时的保守进程上限
+
+
+def available_memory_gb() -> float | None:
+    """返回当前可用物理内存（GB）；探测失败返回 None。"""
+    try:
+        import psutil  # type: ignore
+        return float(psutil.virtual_memory().available) / (1024 ** 3)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        if sys.platform.startswith('win'):
+            import ctypes
+
+            class _MemStatus(ctypes.Structure):
+                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong),
+                            ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
+                            ('ullTotalPageFile', ctypes.c_ulonglong), ('ullAvailPageFile', ctypes.c_ulonglong),
+                            ('ullTotalVirtual', ctypes.c_ulonglong), ('ullAvailVirtual', ctypes.c_ulonglong),
+                            ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
+
+            stat = _MemStatus()
+            stat.dwLength = ctypes.sizeof(_MemStatus)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return float(stat.ullAvailPhys) / (1024 ** 3)
+        elif sys.platform == 'darwin':
+            import subprocess
+            done = subprocess.run(['sysctl', '-n', 'hw.memsize'], capture_output=True, text=True, timeout=3)
+            if done.returncode == 0:
+                return float(done.stdout.strip()) / (1024 ** 3) * 0.5  # 无可用量接口，按一半保守估计
+        else:
+            with open('/proc/meminfo', encoding='utf-8', errors='ignore') as fh:
+                for line in fh:
+                    if line.startswith('MemAvailable:'):
+                        return float(line.split()[1]) / (1024 ** 2)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def resolve_workers(requested: int, total_pages: int, pdf_bytes: int = 0) -> tuple[int, list[str]]:
+    """解析并行进程数并返回 (进程数, 说明列表)。
+
+    安全上限（避免把电脑干崩）：
+      - 硬上限 HARD_MAX_WORKERS=4，多核机器始终留 1 核给系统与前台应用；
+      - 按当前可用内存估算：每进程预算 = 0.4GB + min(PDF 体积 GB, 1.5GB)，
+        至少给系统预留 1.5GB；内存越紧进程越少，极端情况退化为 1；
+      - 读不到内存信息时保守取 2；手动传入的 --workers 也会被压到上述上限内。
+    """
     cpu = os.cpu_count() or 1
+    notes: list[str] = []
+    cpu_cap = max(1, cpu - 1) if cpu > 1 else 1
+    avail = available_memory_gb()
+    if avail is None:
+        mem_cap = UNKNOWN_MEMORY_CAP
+        mem_note = f'可用内存探测失败，按保守上限 {mem_cap} 处理'
+    else:
+        per_worker = WORKER_BASE_MEMORY_GB + min(max(pdf_bytes, 0) / (1024 ** 3), PDF_MEMORY_SCALE_MAX_GB)
+        usable = avail - RESERVED_MEMORY_GB
+        mem_cap = max(1, int(usable // per_worker)) if usable > 0 else 1
+        mem_note = (f'可用内存 {avail:.1f}GB，每进程预算 {per_worker:.1f}GB，'
+                    f'留 {RESERVED_MEMORY_GB:.1f}GB 给系统 → 内存允许 {mem_cap} 进程')
+    cap = max(1, min(HARD_MAX_WORKERS, cpu_cap, mem_cap))
+
     if requested <= 0:
-        if total_pages < 40 or cpu <= 1:
-            return 1
-        return min(cpu, 4)
-    return max(1, min(requested, cpu))
+        if cap <= 1:
+            notes.append(f'安全上限为 1（CPU {cpu} 核，{mem_note}），采用串行抽取')
+            return 1, notes
+        if total_pages < AUTO_WORKERS_MIN_PAGES:
+            notes.append(f'页数 {total_pages} < {AUTO_WORKERS_MIN_PAGES}，采用串行抽取（小文档起进程不划算）')
+            return 1, notes
+        notes.append(f'自动并行：上限 {cap}（硬上限 {HARD_MAX_WORKERS}，CPU {cpu} 核留 1 核，{mem_note}）')
+        return cap, notes
+
+    workers = max(1, requested)
+    if workers > cap:
+        notes.append(f'--workers {requested} 超过安全上限 {cap}，已压到 {cap}'
+                     f'（硬上限 {HARD_MAX_WORKERS}，CPU {cpu} 核留 1 核，{mem_note}）')
+        workers = cap
+    else:
+        notes.append(f'手动并行 {workers} 进程（安全上限 {cap}：硬上限 {HARD_MAX_WORKERS}，'
+                     f'CPU {cpu} 核留 1 核，{mem_note}）')
+    return workers, notes
 
 
 def _extract_chunk(job: dict) -> list[dict]:
@@ -553,7 +633,7 @@ def main() -> int:
     parser.add_argument('--draft-dir', default=None,
                         help='底稿目录（默认 <输出目录>/_draft）')
     parser.add_argument('--workers', type=int, default=0,
-                        help='并行进程数：0=自动（页数≥40 时取 min(CPU 核数, 4)，否则 1），1=关闭并行')
+                        help='并行进程数：0=自动（页数≥40 且内存/CPU 允许时并行，上限 4 且留 1 核给系统），1=关闭并行')
     parser.add_argument('--json', dest='json_out', default=None,
                         help='另存一份抽取清单 JSON 的路径（默认已写入 <底稿目录>/extract.json）')
     args = parser.parse_args()
@@ -590,7 +670,7 @@ def main() -> int:
     toc, toc_map = build_toc_map(doc)
     doc.close()
 
-    workers = resolve_workers(args.workers, total_pages)
+    workers, worker_notes = resolve_workers(args.workers, total_pages, pdf_path.stat().st_size)
     chunks = split_chunks(total_pages, workers)
     jobs = [{
         'pdf': str(pdf_path),
@@ -602,44 +682,54 @@ def main() -> int:
         'toc_map': [[p, t, lv] for (p, t), lv in toc_map.items()],
     } for chunk in chunks]
 
-    infos: list[dict] = []
-    if len(jobs) <= 1:
-        for job in jobs:
-            infos.extend(_extract_chunk(job))
-    else:
-        with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
-            for part in pool.map(_extract_chunk, jobs):
-                infos.extend(part)
-    infos.sort(key=lambda item: item['page'])
-
     pages_detail: list[dict] = []
-    draft_parts: list[str] = []
+    seen_pages: set[int] = set()
     empty_pages: list[int] = []
     two_col_pages: list[int] = []
     total_chars = total_tables = total_images = total_headings = 0
 
-    for info in infos:
-        index = info['page']
-        if info.get('error'):
-            warnings.append(f'P{index} 抽取失败：{info["error"]}，该页底稿留空，请人工核对。')
-        (pages_dir / f'p{index:04d}.md').write_text(info['markdown'] + '\n', encoding='utf-8')
-        draft_parts.append(f'<!-- page {index} -->\n\n{info["markdown"]}\n')
-        total_chars += info['chars']
-        total_tables += len(info['tables'])
-        total_images += len(info['images'])
-        total_headings += len(info['headings'])
-        if info['chars'] < 30 and not info['tables'] and not info['images']:
-            empty_pages.append(index)
-        if info['two_col_suspect']:
-            two_col_pages.append(index)
-        pages_detail.append({
-            'page': index,
-            'chars': info['chars'],
-            'headings': info['headings'],
-            'tables': info['tables'],
-            'images': info['images'],
-            'captions': info['captions'],
-        })
+    def consume(part: list[dict]) -> None:
+        """逐页落盘并累计统计，避免整本底稿常驻内存。"""
+        nonlocal total_chars, total_tables, total_images, total_headings
+        for info in part:
+            index = int(info['page'])
+            seen_pages.add(index)
+            if info.get('error'):
+                warnings.append(f'P{index} 抽取失败：{info["error"]}，该页底稿留空，请人工核对。')
+            markdown = info.pop('markdown', '')
+            (pages_dir / f'p{index:04d}.md').write_text(markdown + '\n', encoding='utf-8')
+            total_chars += info['chars']
+            total_tables += len(info['tables'])
+            total_images += len(info['images'])
+            total_headings += len(info['headings'])
+            if info['chars'] < 30 and not info['tables'] and not info['images']:
+                empty_pages.append(index)
+            if info['two_col_suspect']:
+                two_col_pages.append(index)
+            pages_detail.append({
+                'page': index,
+                'chars': info['chars'],
+                'headings': info['headings'],
+                'tables': info['tables'],
+                'images': info['images'],
+                'captions': info['captions'],
+            })
+
+    if len(jobs) <= 1:
+        for job in jobs:
+            consume(_extract_chunk(job))
+    else:
+        with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
+            for part in pool.map(_extract_chunk, jobs):
+                consume(part)
+
+    pages_detail.sort(key=lambda item: item['page'])
+    empty_pages.sort()
+    two_col_pages.sort()
+    missing_pages = [p for p in range(1, total_pages + 1) if p not in seen_pages]
+    if missing_pages:
+        preview = ', '.join(f'P{n}' for n in missing_pages[:20])
+        warnings.append(f'以下页未产出抽取结果（进程可能异常退出）：{preview}，请重跑或人工核对。')
 
     if empty_pages:
         preview = ', '.join(f'P{n}' for n in empty_pages[:20])
@@ -655,7 +745,13 @@ def main() -> int:
         f'<!-- source: {pdf_path.name} | pages: {total_pages} | '
         f'generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} -->\n\n'
     )
-    (draft_dir / 'draft.md').write_text(draft_header + '\n'.join(draft_parts), encoding='utf-8')
+    # 逐页读盘拼 draft.md，峰值内存只占一页底稿
+    with open(draft_dir / 'draft.md', 'w', encoding='utf-8') as fh:
+        fh.write(draft_header)
+        for index in range(1, total_pages + 1):
+            page_file = pages_dir / f'p{index:04d}.md'
+            content = page_file.read_text(encoding='utf-8').rstrip('\n') if page_file.exists() else ''
+            fh.write(f'<!-- page {index} -->\n\n{content}\n')
 
     elapsed = time.perf_counter() - started
     manifest = {
@@ -668,6 +764,7 @@ def main() -> int:
         'pages_dir': str(pages_dir),
         'attachments_dir': str(attach_dir),
         'workers': workers,
+        'workers_notes': worker_notes,
         'elapsed_seconds': round(elapsed, 2),
         'stats': {
             'chars': total_chars,
@@ -694,6 +791,8 @@ def main() -> int:
     print(f'  标题 {total_headings} 个 | 表格 {total_tables} 张 | 图片 {total_images} 张 | 字符 {total_chars}')
     print(f'  图片目录：{attach_dir}')
     print(f'  耗时 {elapsed:.2f}s（{total_pages / elapsed:.1f} 页/秒，并行进程 {workers}）')
+    for note in worker_notes:
+        print(f'  · {note}')
     for w in warnings:
         print(f'  ! {w}')
     return 0
