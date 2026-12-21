@@ -3,7 +3,7 @@ name: doc-to-md
 description: "把 PDF / Word(.docx) / Excel(.xlsx) 原文转录成 Obsidian Markdown：先转录后理解、只转录不改写、不确定项单独成清单，定位口径按格式区分（PDF 用物理页 / Word 用章节段号 / Excel 用 Sheet+单元格），产物带 YAML frontmatter、[[双链]] 和 callout，并附图片索引与程序化质检报告。当用户说“PDF 转 md”“Word 转 Obsidian”“Excel 转 Markdown”“原文转录”“把材料转成 md 入库”“建原文库”“转录这本方案/报告/明细表”“扫描件转文字稿”等时使用。适用于任意项目、任意目录的材料入库；不适用于 OCR 识别本身、文本改写润色、文档编号归档。"
 license: MIT
 metadata:
-  version: 0.1.0
+  version: 0.2.0
 ---
 
 # doc-to-md：文档转 Obsidian Markdown
@@ -63,7 +63,7 @@ python scripts/source_profile.py "<源文件>" --json "<工作目录>\profile.js
 
 画像给出：页数、标题与段落数、表格数与行列、图片数、脚注/批注/修订数；Excel 给出 sheet 清单（名称、可见性、有效区域行列数、合并单元格数、公式数、批注数、隐藏行列）；PDF 给出疑似扫描件标记。
 
-- 可选依赖 `pypdf`、`python-docx`、`openpyxl`：装了取精确值与结构清单，没装则 .docx/.xlsx 回退标准库近似统计、PDF 页数标 `unknown`。
+- 可选依赖 `pymupdf`、`python-docx`、`openpyxl`：装了取精确值与结构清单，没装则 .docx/.xlsx 回退标准库近似统计、PDF 优先 `pymupdf` 其次 `pypdf`，都没装时页数标 `unknown`。PDF 建议 `pip install pymupdf`（同时是 PDF 快速抽底稿的依赖）。
 - 画像里标 `unknown` 的项，**不要用猜的数字**填进对齐结论；要么装库重跑，要么在结论里注明"数量待脚本复核"。
 
 ### 2. 交互对齐（只确认方向，不做数量统计）
@@ -91,6 +91,32 @@ python scripts/source_profile.py "<源文件>" --json "<工作目录>\profile.js
 | `.docx` | `references/docx-to-md.md` |
 | `.xlsx` | `references/xlsx-to-md.md` |
 
+#### PDF 专用：先脚本抽底稿，再归并成稿（不要再逐页读图转写）
+
+PDF 必须走「脚本抽底稿 → 模型归并校对」，**禁止**像以前那样用 Read 把 PDF 逐页渲染成图片后人工转写——那是几十轮模型调用的瓶颈。
+
+```powershell
+# 一次性抽出全书文本层、表格、图片（依赖：pip install pymupdf）
+python scripts/pdf_extract.py "<源PDF>" --out "<输出目录>" --attachments "<附件目录>" --json "<工作目录>\extract.json"
+```
+
+脚本产出（均不改写原文，只做确定性抽取）：
+
+- `<输出目录>\_draft\draft.md`：全书合并底稿，带 `<!-- page N -->` 分页标记；
+- `<输出目录>\_draft\pages\pNNNN.md`：逐页底稿（按需定位某页）；
+- `<输出目录>\_draft\extract.json`：抽取清单（页数、标题列表、表格行列与合并数、图片、警告、耗时）；
+- `<附件目录>\图P<页>-<序号>.<扩展名>`：原始分辨率导出图片，底稿中已用 `![[...]]` 占位。
+
+模型的归并工作（用底稿文本，不读整本页面图）：
+
+1. 读 `draft.md`（页数多时按页范围分段读，或读 `extract.json` 的标题清单规划章节）→ 按已确认的拆分方案切分章节，写入正式 md 文件。
+2. 补齐 frontmatter、`page_range`、章节双链，按硬规则处理表格：`merged>0` 的表格必须在表前说明合并结构；跨页续表合并并注明"跨 P m–P n"。
+3. 原文照录底稿文字；只有底稿明显缺页、乱序或个别可疑页，才用 Read 的 `pages` 参数单页复核原 PDF，不要整本重读。
+4. 删除底稿里的全部注释标记（`<!-- page N -->`、`<!-- table ... -->` 等），它们不得出现在正式产物中。
+5. 把 `extract.json` 里的警告（疑似扫描页、双栏页、整页图跳过等）转记入不确定项清单或归并说明。
+
+#### 其余规则（三种格式通用）
+
 - 按确认的拆分方案逐章 / 逐 sheet 输出，**不一次吐整本**；单个文件仍过长时先切分再写。
 - 保留原编号与标题层级，不重排、不跳级。
 - 表格、图片、公式、批注的处理口径以对应模板的「硬性规则」为准，不要临场发挥。
@@ -103,13 +129,14 @@ python scripts/source_profile.py "<源文件>" --json "<工作目录>\profile.js
 - 一条只问一个点，写得让非技术人员能直接回答。
 - 按严重程度排序：影响结构 > 影响数字 > 影响文字。
 - 基本能按口径处理的放「低风险推断」区并写依据，不混进必答项。
-- 「批注」列留空，供人工后续补充。
+- 「批注」列留空，供人工后续补充批注。
+- PDF 的 `extract.json` 警告（扫描页、双栏页、脚本跳过的整页背景图）必须逐条落进清单或低风险推断区。
 
 ### 5. 图片 / 图表索引
 
 只导出与索引，**不识别图片内容、不解读数据、不为图片提问**。
 
-- 原分辨率导出、不改尺寸、不压缩；按 `图<章或sheet>-<序号>.<扩展名>` 命名。
+- 原分辨率导出、不改尺寸、不压缩。PDF 已由 `pdf_extract.py` 导出为 `图P<页>-<序号>.<扩展名>`，归并时直接引用文件名补齐索引表；Word / Excel 按 `图<章或sheet>-<序号>.<扩展名>` 命名导出。
 - 正文原位置用 `![[文件名]]` 嵌入，另出独立索引表（图号、图题、位置、文件名等）。
 - 无法导出的（透视表、SmartArt、部分 OLE 对象）进「不可转清单」，写清位置与原因，不静默丢。
 
@@ -139,7 +166,7 @@ python scripts/check_output.py --out "<输出目录>" --format pdf --total-pages
 | 页码 | 只标物理页，不标书内页、不做双标注 | **禁止编造页码**（分页随环境变） | 无页码概念，禁止出现 |
 | 原文自带页码 | 照录不改 | 照录不改 | 照录不改 |
 | 表格 | 跨页续表合并并注明"跨 P m–P n"；合并单元格先说明结构 | 保留表号表题；嵌套表 / 多级表头平铺并注明原结构 | 首列加「原表行号」；多块表分区域不硬拼；竖线转义 `\|` |
-| 图片 | 索引 + 原图导出，不识别 | 索引 + 导出，图表/OLE 注"原对象不可编辑" | 图表 / 图片导出 + 不可转清单 |
+| 图片 | 脚本原图导出为 `图P<页>-<序号>`，索引 + 不识别 | 索引 + 导出，图表/OLE 注"原对象不可编辑" | 图表 / 图片导出 + 不可转清单 |
 | 特有结构 | 扫描件需先 OCR；页眉页脚不混正文 | 修订、批注、隐藏文字、文本框、脚注、公式、超链接、自动目录域 | 公式口径、隐藏行列/sheet、批注清单、大表分段、数据透视 |
 | frontmatter 附加字段 | `page_range` | `section_range` | `source_sheets` |
 | 文件命名 | `<材料名>-<章节>-<版本号>-<YYMMDD>.md` | 同左 | `<材料名>-<版本号>-<YYMMDD>.md` |
@@ -155,6 +182,9 @@ python scripts/check_output.py --out "<输出目录>" --format pdf --total-pages
 ## 避坑事项
 
 - **编造页码**：Word / Excel 里分页随机器字体变化，写 `P12`、`第 12 页` 就是编造，质检会直接报。
+- **PDF 逐页读图转写**：慢且贵；先跑 `pdf_extract.py` 出底稿，模型只做归并校对，Read 单页复核只留给个别可疑页。
+- **盲信脚本抽出的表格与顺序**：`merged>0`、跨页续表、双栏页都必须核对并在表前说明，拿不准进不确定项清单。
+- **底稿注释残留**：`<!-- page N -->`、`<!-- table pN ... -->` 出现在正式产物里会被 `check_output.py` 判错。
 - **一次输出整本**：超长输出会被截断，"续写"时容易顺手改写前文；按章节分批。
 - **静默丢内容**：文本框、隐藏文字、隐藏行列、隐藏 sheet、批注、脚注、SmartArt 是丢内容高发区，必须先探测后列清单。
 - **顺手修正错别字**：这就是改写，原文矛盾一律进清单。
@@ -174,11 +204,13 @@ python scripts/check_output.py --out "<输出目录>" --format pdf --total-pages
 5. **只产出一个巨型 md**：无章节双链、无法引用、易被截断。
 6. **修正"明显错误"**：原文自相矛盾必须交人判断，转录员不下结论。
 7. **图片做内容识别**：超出转录职责，且容易把猜测当原文。
+8. **跳过脚本直接用模型读 PDF**：效率低一个数量级，且长文档容易漏页、串行。
 
 ## 资源
 
-- `scripts/source_profile.py`：统计源文件画像（页数、标题与段落、表格行列、图片、脚注/批注/修订、sheet 清单与合并/公式/批注/隐藏内容、疑似扫描件），`--json` 落盘供对账；装 `pypdf` / `python-docx` / `openpyxl` 取精确值，未装时 .docx/.xlsx 回退标准库近似统计。
-- `scripts/check_output.py`：校验产物命名、frontmatter、双链、表格列数、页覆盖、占位符残留与页码引用，只报不改。
+- `scripts/source_profile.py`：统计源文件画像（页数、标题与段落、表格行列、图片、脚注/批注/修订、sheet 清单与合并/公式/批注/隐藏内容、疑似扫描件），`--json` 落盘供对账；PDF 优先 `pymupdf` 其次 `pypdf`，.docx/.xlsx 装 `python-docx` / `openpyxl` 取精确值，未装时回退标准库近似统计。
+- `scripts/pdf_extract.py`：PDF 快速抽底稿（PyMuPDF 驱动，关闭 ML 版面分析后 ~60 页/秒）：抽文本层、表格（含合并单元格计数与竖线转义）、原图导出、剔除跨页重复页眉页脚、猜标题层级，产出 `_draft/draft.md` + 逐页底稿 + `extract.json`；只做确定性抽取，不改写原文。
+- `scripts/check_output.py`：校验产物命名、frontmatter、双链、表格列数、页覆盖、占位符残留、底稿注释标记残留与页码引用，只报不改。
 - `references/pdf-to-md.md`、`references/docx-to-md.md`、`references/xlsx-to-md.md`：三份完整转录模板（主提示词 → 不确定项登记 → 图片索引 → 质量检查）。
 - `assets/templates/frontmatter.md`：三种格式的 frontmatter 样板与字段说明。
 - `assets/templates/alignment-summary.md`：提问格式与「最终对齐结论」复述模板。

@@ -24,6 +24,20 @@
 
 ---
 
+## [0.7.0] - 2026-12-21
+
+### Added
+- `doc-to-md` 新增 `scripts/pdf_extract.py`：PyMuPDF 驱动，一次调用把 PDF 文本层、表格、图片抽成 Markdown 底稿（`_draft/draft.md` + 逐页 `pages/pNNNN.md` + `extract.json` 清单），原图按 `图P<页>-<序号>` 原分辨率导出；自动剔除跨页重复页眉页脚、按编号/字号/目录猜标题层级、表格竖线转义并标记 `merged` 合并单元格数、标记疑似扫描页/双栏页；关闭 PyMuPDF 2.x 默认的 ML 版面分析（onnx 推理），实测约 60 页/秒
+- `doc-to-md` PDF 分支改为「脚本抽底稿 → 模型归并校对」：不再用 Read 逐页读图转写，模型只做章节归并、frontmatter/双链、表格核对、不确定项与抽检，仅个别可疑页按页复核
+- `references/pdf-to-md.md` 新增第 0 段脚本抽取说明，主提示词改写为基于底稿的归并提示词，占位符新增 `{{底稿目录}}`，PDF 图片命名改为 `图P<页>-<序号>`（由脚本直接导出）
+- `source_profile.py` PDF 分支优先使用 PyMuPDF（快速精确），未装时回退 pypdf 或标准库估算
+- `check_output.py` 新增底稿注释标记残留检查（`<!-- page N -->`、`<!-- table ... -->`）
+
+### Changed
+- `doc-to-md` 版本升至 0.2.0，仓库版本升至 0.7.0
+
+---
+
 ## [0.6.0] - 2026-12-21
 
 ### Added

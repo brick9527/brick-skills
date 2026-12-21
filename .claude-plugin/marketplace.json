@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "brick9527 的个人 Agent Skills 合集",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "plugins": [
     {
@@ -37,7 +37,7 @@
     },
     {
       "name": "doc-to-md",
-      "description": "PDF / Word / Excel 原文转录为 Obsidian Markdown：只转录不改写，不确定项单独成清单",
+      "description": "PDF / Word / Excel 原文转录为 Obsidian Markdown：PDF 走脚本抽底稿加速，只转录不改写，不确定项单独成清单",
       "source": "./",
       "strict": false,
       "skills": [

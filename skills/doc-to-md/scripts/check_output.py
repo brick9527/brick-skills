@@ -12,7 +12,7 @@
     3. [[双链]] 是否可解析（同目录 .md 或附件目录内文件）
     4. Markdown 表格列数是否一致（跳过代码块，识别转义竖线）
     5. PDF 页覆盖：page_range 相对总页数的缺口与重复
-    6. 占位符残留：{{...}}、TODO、<材料名> 等
+    6. 占位符残留：{{...}}、TODO、<材料名> 等，以及 pdf_extract.py 底稿注释标记
     7. 页码引用：Word / Excel 产物中出现 P<数字> 或"第 N 页"需人工确认
 
 退出码: 0 无错误（可能有警告），1 存在错误，2 参数或路径错误。
@@ -31,6 +31,7 @@ FORMAT_FIELDS = {'pdf': ['page_range'], 'docx': ['section_range'], 'xlsx': ['sou
 
 WIKILINK = re.compile(r'!?\[\[([^\]\|#]+)(?:#[^\]\|]*)?(?:\|[^\]]*)?\]\]')
 PLACEHOLDER = re.compile(r'\{\{[^}\n]{1,60}\}\}|\bTODO\b|<材料名>|<章节>|<版本号>|<YYMMDD>')
+DRAFT_MARKER = re.compile(r'<!--\s*(?:page\s+\d+|table\s+p\d+|底稿由)')
 PAGE_RANGE = re.compile(r'P?(\d{1,5})\s*(?:[–—\-~至]\s*P?(\d{1,5}))?')
 PAGE_REF = re.compile(r'(?<![\w])P\d{1,4}(?![\w])|第\s*\d{1,4}\s*页')
 SEPARATOR = re.compile(r'^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$')
@@ -184,6 +185,12 @@ def check_file(path: Path, out_dir: Path, attachments: Path | None, fmt: str,
         for match in PLACEHOLDER.finditer(line):
             report.add('error', path, number, 'placeholder',
                        f'占位符未替换：{match.group(0)}')
+
+    # 6b. pdf_extract.py 底稿注释标记残留（<!-- page N --> / <!-- table pN ... -->）
+    for number, line in enumerate(lines, start=1):
+        for match in DRAFT_MARKER.finditer(line):
+            report.add('error', path, number, 'draft-marker',
+                       f'底稿注释标记未清理：{match.group(0)}')
 
     # 7. 页码引用（Word / Excel）；frontmatter 的 page_range 由第 2 项单独判定
     if fmt in ('docx', 'xlsx'):

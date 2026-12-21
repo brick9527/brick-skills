@@ -10,7 +10,8 @@
     - .docx：标准库 zip + XML 解析，无需任何第三方库。
     - .xlsx：装了 openpyxl 取完整结构；未装时回退标准库解析，合并/公式/批注
       等项目仍可统计，个别项标记为近似。
-    - .pdf ：装了 pypdf 取精确页数与目录；未装时从原始字节估算页数并提示安装。
+    - .pdf ：优先 PyMuPDF（推荐，`pip install pymupdf`，快速且精确）；未装时回退
+      pypdf；两者都未装时从原始字节估算页数并提示安装。
 
 输出：人读摘要 + （可选）JSON 画像，供 check_output.py --profile 使用。
 """
@@ -38,10 +39,57 @@ HEADING_STYLE = re.compile(r'^(?:heading|标题|Heading)\s*([1-6])$', re.IGNOREC
 # PDF
 # --------------------------------------------------------------------------- #
 def profile_pdf(path: Path, info: dict, warnings: list[str]) -> None:
-    data = path.read_bytes()
     section = {'pages': None, 'pages_approx': False, 'encrypted': None,
                'scanned_suspect': None, 'sample_text_chars': None, 'toc': []}
 
+    # 优先 PyMuPDF（速度快、页数与目录精确；2.x 关闭 ML 版面分析以保持毫秒级）
+    try:
+        import pymupdf  # type: ignore
+    except ImportError:
+        pymupdf = None
+    if pymupdf is not None:
+        if hasattr(pymupdf, '_layout_enabled'):
+            try:
+                pymupdf._layout_enabled = False
+            except Exception:  # noqa: BLE001
+                pass
+        info['engine'] = 'pymupdf'
+        try:
+            doc = pymupdf.open(str(path))
+            section['encrypted'] = bool(getattr(doc, 'needs_pass', False))
+            if section['encrypted']:
+                warnings.append('PDF 已加密，可能无法抽取文本；先与用户确认是否解密后再转录。')
+            section['pages'] = doc.page_count
+            try:
+                toc = []
+                for item in (doc.get_toc(simple=False) or []):
+                    if len(toc) >= 60:
+                        break
+                    try:
+                        level, title, page = int(item[0]), str(item[1])[:80], int(item[2])
+                    except Exception:  # noqa: BLE001
+                        continue
+                    toc.append({'level': level, 'title': title, 'page': page if page >= 1 else None})
+                section['toc'] = toc
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f'目录读取失败：{exc}')
+            chars = 0
+            for index in range(min(5, doc.page_count)):
+                try:
+                    chars += len(doc[index].get_text().strip())
+                except Exception:  # noqa: BLE001
+                    pass
+            section['sample_text_chars'] = chars
+            section['scanned_suspect'] = chars < 50
+            if section['scanned_suspect']:
+                warnings.append('前 5 页文本层几乎为空，疑似扫描件：先 OCR 出文本层，再回来转录。')
+            doc.close()
+        except Exception as exc:  # noqa: BLE001
+            warnings.append(f'PyMuPDF 读取失败：{exc}')
+        info['pdf'] = section
+        return
+
+    data = path.read_bytes()
     try:
         from pypdf import PdfReader  # type: ignore
     except ImportError:
