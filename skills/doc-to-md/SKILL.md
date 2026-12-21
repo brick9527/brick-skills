@@ -3,7 +3,7 @@ name: doc-to-md
 description: "把 PDF / Word(.docx) / Excel(.xlsx) 原文转录成 Obsidian Markdown：先转录后理解、只转录不改写、不确定项单独成清单，定位口径按格式区分（PDF 用物理页 / Word 用章节段号 / Excel 用 Sheet+单元格），产物带 YAML frontmatter、[[双链]] 和 callout，并附图片索引与程序化质检报告。当用户说“PDF 转 md”“Word 转 Obsidian”“Excel 转 Markdown”“原文转录”“把材料转成 md 入库”“建原文库”“转录这本方案/报告/明细表”“扫描件转文字稿”等时使用。适用于任意项目、任意目录的材料入库；不适用于 OCR 识别本身、文本改写润色、文档编号归档。"
 license: MIT
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
 # doc-to-md：文档转 Obsidian Markdown
@@ -97,6 +97,7 @@ PDF 必须走「脚本抽底稿 → 模型归并校对」，**禁止**像以前�
 
 ```powershell
 # 一次性抽出全书文本层、表格、图片（依赖：pip install pymupdf）
+# --workers 0 为默认自动并行：页数 ≥ 40 时按 min(CPU 核数, 4) 起多进程，小文档自动串行
 python scripts/pdf_extract.py "<源PDF>" --out "<输出目录>" --attachments "<附件目录>" --json "<工作目录>\extract.json"
 ```
 
@@ -114,6 +115,18 @@ python scripts/pdf_extract.py "<源PDF>" --out "<输出目录>" --attachments "<
 3. 原文照录底稿文字；只有底稿明显缺页、乱序或个别可疑页，才用 Read 的 `pages` 参数单页复核原 PDF，不要整本重读。
 4. 删除底稿里的全部注释标记（`<!-- page N -->`、`<!-- table ... -->` 等），它们不得出现在正式产物中。
 5. 把 `extract.json` 里的警告（疑似扫描页、双栏页、整页图跳过等）转记入不确定项清单或归并说明。
+
+#### 并行归并（subagent，多章节时启用）
+
+当确认的拆分方案会产出 ≥ 4 个章节文件时，用并行 subagent 压低端到端耗时（章节互不依赖，只有收尾汇总需要串行）：
+
+1. **主流程先定死章节清单**：由第 2 步对齐结论生成本表，落盘供各批共用——`目标文件名 | 页码范围 | 底稿页文件（pNNNN.md 起止） | 章节标题`。文件名、`page_range` 与章节间 `[[双链]]` 的目标在此定死，子代理不得改名。
+2. **分批派发**：并行度 K = min(4, ⌈章节数 / 2⌉)，每批至少 2 章、页数尽量均衡。每个 subagent 的提示词必须带齐：职责范围（只写清单里分到的文件）、`references/pdf-to-md.md` 主提示词里的硬性规则与 frontmatter 样板、底稿目录与附件目录、命名与版本号参数。子代理只读自己页码范围对应的 `_draft/pages/pNNNN.md`，不要读整本 `draft.md`。
+3. **禁止子代理写共享文件**：不确定项清单、图片索引表、自检表由子代理在返回结果里给行/条目，不直接落盘；不得改其他批次的文件或另立口径。
+4. **主流程收尾**：汇总各批条目生成不确定项清单、图片索引表与自检表；合并 `extract.json` 的 warnings；核对章节间双链与页覆盖；运行 `check_output.py`，抽检由主流程统一安排。
+5. **回退**：客户端不支持 subagent 时，主流程按同一份章节清单串行逐章执行，流程与产物不变。
+
+约束：章节数 < 4 或单章文档不值得并行；某批结果不合规只返工该批，不整本重跑。
 
 #### 其余规则（三种格式通用）
 
@@ -146,7 +159,7 @@ python scripts/pdf_extract.py "<源PDF>" --out "<输出目录>" --attachments "<
 python scripts/check_output.py --out "<输出目录>" --format pdf --total-pages <画像页数> --attachments "<附件目录>"
 ```
 
-脚本校验：命名规范、frontmatter 必填字段、双链是否可解析、Markdown 表格列数是否一致、PDF 页覆盖缺口与重复、占位符残留、docx/xlsx 中是否出现页码引用（需人工确认是否原文自带）。
+脚本校验：命名规范、frontmatter 必填字段、双链是否可解析、Markdown 表格列数是否一致、PDF 页覆盖缺口与重复、占位符残留、底稿注释标记残留、docx/xlsx 中是否出现页码引用（需人工确认是否原文自带）。
 
 - 脚本**只报问题不改文件**；问题确认后再改。
 - 再按对应模板第 4 段补做"源文件 vs 产物"数量对账与 N 处逐字抽检。
@@ -185,6 +198,7 @@ python scripts/check_output.py --out "<输出目录>" --format pdf --total-pages
 - **PDF 逐页读图转写**：慢且贵；先跑 `pdf_extract.py` 出底稿，模型只做归并校对，Read 单页复核只留给个别可疑页。
 - **盲信脚本抽出的表格与顺序**：`merged>0`、跨页续表、双栏页都必须核对并在表前说明，拿不准进不确定项清单。
 - **底稿注释残留**：`<!-- page N -->`、`<!-- table pN ... -->` 出现在正式产物里会被 `check_output.py` 判错。
+- **并行子代理互相覆盖或口径漂移**：章节清单先定死文件名与页码，子代理只写自己批次；共享汇总文件只由主流程写。
 - **一次输出整本**：超长输出会被截断，"续写"时容易顺手改写前文；按章节分批。
 - **静默丢内容**：文本框、隐藏文字、隐藏行列、隐藏 sheet、批注、脚注、SmartArt 是丢内容高发区，必须先探测后列清单。
 - **顺手修正错别字**：这就是改写，原文矛盾一律进清单。
@@ -209,7 +223,7 @@ python scripts/check_output.py --out "<输出目录>" --format pdf --total-pages
 ## 资源
 
 - `scripts/source_profile.py`：统计源文件画像（页数、标题与段落、表格行列、图片、脚注/批注/修订、sheet 清单与合并/公式/批注/隐藏内容、疑似扫描件），`--json` 落盘供对账；PDF 优先 `pymupdf` 其次 `pypdf`，.docx/.xlsx 装 `python-docx` / `openpyxl` 取精确值，未装时回退标准库近似统计。
-- `scripts/pdf_extract.py`：PDF 快速抽底稿（PyMuPDF 驱动，关闭 ML 版面分析后 ~60 页/秒）：抽文本层、表格（含合并单元格计数与竖线转义）、原图导出、剔除跨页重复页眉页脚、猜标题层级，产出 `_draft/draft.md` + 逐页底稿 + `extract.json`；只做确定性抽取，不改写原文。
+- `scripts/pdf_extract.py`：PDF 快速抽底稿（PyMuPDF 驱动，关闭 ML 版面分析后单核约 60 页/秒，`--workers 0` 默认按页多进程并行）：抽文本层、表格（含合并单元格计数与竖线转义）、原图导出、剔除跨页重复页眉页脚、猜标题层级，产出 `_draft/draft.md` + 逐页底稿 + `extract.json`；只做确定性抽取，不改写原文。
 - `scripts/check_output.py`：校验产物命名、frontmatter、双链、表格列数、页覆盖、占位符残留、底稿注释标记残留与页码引用，只报不改。
 - `references/pdf-to-md.md`、`references/docx-to-md.md`、`references/xlsx-to-md.md`：三份完整转录模板（主提示词 → 不确定项登记 → 图片索引 → 质量检查）。
 - `assets/templates/frontmatter.md`：三种格式的 frontmatter 样板与字段说明。

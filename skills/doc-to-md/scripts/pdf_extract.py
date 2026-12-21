@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -494,6 +496,53 @@ def build_toc_map(doc) -> tuple[list[dict], dict[tuple[int, str], int]]:
     return toc, toc_map
 
 
+def split_chunks(total: int, workers: int) -> list[list[int]]:
+    """按页号轮转分片，让复杂页（表格/图片多）均匀摊到各进程。"""
+    if workers <= 1:
+        return [list(range(1, total + 1))]
+    chunks: list[list[int]] = []
+    for offset in range(workers):
+        pages = list(range(1 + offset, total + 1, workers))
+        if pages:
+            chunks.append(pages)
+    return chunks
+
+
+def resolve_workers(requested: int, total_pages: int) -> int:
+    """解析并行进程数：0=自动（页数≥40 时取 min(CPU 核数, 4)，否则 1）。"""
+    cpu = os.cpu_count() or 1
+    if requested <= 0:
+        if total_pages < 40 or cpu <= 1:
+            return 1
+        return min(cpu, 4)
+    return max(1, min(requested, cpu))
+
+
+def _extract_chunk(job: dict) -> list[dict]:
+    """子进程入口：独立打开 PDF，抽取指定页，返回可序列化的结果列表。"""
+    pymupdf = import_pymupdf()
+    doc = pymupdf.open(job['pdf'])
+    attach_dir = Path(job['attach_dir'])
+    repeated_text = set(job['repeated_text'])
+    shared_xrefs = set(job['shared_xrefs'])
+    toc_map = {(int(p), str(t)): int(lv) for p, t, lv in job['toc_map']}
+    results: list[dict] = []
+    try:
+        for page_no in job['pages']:
+            try:
+                info = parse_page(pymupdf, doc, doc[page_no - 1], page_no, job['body_size'],
+                                  repeated_text, shared_xrefs, toc_map, attach_dir)
+            except Exception as exc:  # noqa: BLE001
+                info = {'markdown': '', 'chars': 0, 'headings': [], 'tables': [],
+                        'images': [], 'captions': [], 'two_col_suspect': False,
+                        'error': f'{type(exc).__name__}: {exc}'}
+            info['page'] = page_no
+            results.append(info)
+    finally:
+        doc.close()
+    return results
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description='抽取 PDF 文本层、表格与图片为 Markdown 底稿（PyMuPDF 驱动）。')
@@ -503,6 +552,8 @@ def main() -> int:
                         help='附件目录（默认 <输出目录>/attachments），图片按原始分辨率导出为 图P<页>-<序号>.<扩展名>')
     parser.add_argument('--draft-dir', default=None,
                         help='底稿目录（默认 <输出目录>/_draft）')
+    parser.add_argument('--workers', type=int, default=0,
+                        help='并行进程数：0=自动（页数≥40 时取 min(CPU 核数, 4)，否则 1），1=关闭并行')
     parser.add_argument('--json', dest='json_out', default=None,
                         help='另存一份抽取清单 JSON 的路径（默认已写入 <底稿目录>/extract.json）')
     args = parser.parse_args()
@@ -537,6 +588,29 @@ def main() -> int:
     warnings.extend(repeat_warnings)
     body_size = estimate_body_size(pymupdf, doc)
     toc, toc_map = build_toc_map(doc)
+    doc.close()
+
+    workers = resolve_workers(args.workers, total_pages)
+    chunks = split_chunks(total_pages, workers)
+    jobs = [{
+        'pdf': str(pdf_path),
+        'pages': chunk,
+        'attach_dir': str(attach_dir),
+        'body_size': body_size,
+        'repeated_text': sorted(repeated_text),
+        'shared_xrefs': sorted(shared_xrefs),
+        'toc_map': [[p, t, lv] for (p, t), lv in toc_map.items()],
+    } for chunk in chunks]
+
+    infos: list[dict] = []
+    if len(jobs) <= 1:
+        for job in jobs:
+            infos.extend(_extract_chunk(job))
+    else:
+        with ProcessPoolExecutor(max_workers=min(workers, len(jobs))) as pool:
+            for part in pool.map(_extract_chunk, jobs):
+                infos.extend(part)
+    infos.sort(key=lambda item: item['page'])
 
     pages_detail: list[dict] = []
     draft_parts: list[str] = []
@@ -544,9 +618,10 @@ def main() -> int:
     two_col_pages: list[int] = []
     total_chars = total_tables = total_images = total_headings = 0
 
-    for index, page in enumerate(doc, start=1):
-        info = parse_page(pymupdf, doc, page, index, body_size,
-                          repeated_text, shared_xrefs, toc_map, attach_dir)
+    for info in infos:
+        index = info['page']
+        if info.get('error'):
+            warnings.append(f'P{index} 抽取失败：{info["error"]}，该页底稿留空，请人工核对。')
         (pages_dir / f'p{index:04d}.md').write_text(info['markdown'] + '\n', encoding='utf-8')
         draft_parts.append(f'<!-- page {index} -->\n\n{info["markdown"]}\n')
         total_chars += info['chars']
@@ -592,6 +667,7 @@ def main() -> int:
         'draft_md': str(draft_dir / 'draft.md'),
         'pages_dir': str(pages_dir),
         'attachments_dir': str(attach_dir),
+        'workers': workers,
         'elapsed_seconds': round(elapsed, 2),
         'stats': {
             'chars': total_chars,
@@ -617,7 +693,7 @@ def main() -> int:
     print(f'已抽取 {total_pages} 页 -> {draft_dir / "draft.md"}')
     print(f'  标题 {total_headings} 个 | 表格 {total_tables} 张 | 图片 {total_images} 张 | 字符 {total_chars}')
     print(f'  图片目录：{attach_dir}')
-    print(f'  耗时 {elapsed:.2f}s（{total_pages / elapsed:.1f} 页/秒）')
+    print(f'  耗时 {elapsed:.2f}s（{total_pages / elapsed:.1f} 页/秒，并行进程 {workers}）')
     for w in warnings:
         print(f'  ! {w}')
     return 0
