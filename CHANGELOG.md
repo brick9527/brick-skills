@@ -34,6 +34,7 @@
 - `assets/templates/`：frontmatter 样板、对齐结论复述模板、三种格式的不确定项清单表头
 
 ### Changed
+- 新建技能模板从 `template/` 移至 `docs/skill-template/`：原路径命中 `gh skill publish` 的 `*/SKILL.md` 发现规则，因模板 `name: skill-name` 与目录名不一致导致整仓校验失败
 - README 技能清单、安装示例与仓库结构树补充 doc-to-md
 - `.claude-plugin/marketplace.json` 登记 doc-to-md，仓库版本升至 0.6.0
 

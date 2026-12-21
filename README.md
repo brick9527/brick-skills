@@ -69,12 +69,13 @@ brick-skills/
 │       ├── references/         # PDF / Word / Excel 三份四段式转录模板
 │       ├── scripts/            # 源文件画像、产物校验
 │       └── assets/             # frontmatter、对齐结论、不确定项清单模板
-├── template/                   # 新建技能模板
 ├── scripts/                    # 仓库级工具（不随技能分发）
 │   ├── validate_skills.py      # 结构、frontmatter、marketplace 一致性校验
 │   ├── package_skill.py        # 打包技能
 │   └── skill_utils.py          # 公共解析函数
 ├── docs/                       # 仓库自身文档
+│   ├── 00_项目版本管理.md
+│   └── skill-template/         # 新建技能模板（放 docs 下，避免被当作技能扫描）
 ├── .claude-plugin/
 │   └── marketplace.json        # Claude Code 插件市场清单
 ├── .github/workflows/          # 推送与 PR 自动校验
@@ -86,7 +87,7 @@ brick-skills/
 
 ## 新增技能
 
-1. 复制 `template/` 为 `skills/<技能名>/`，目录名用小写 kebab-case。
+1. 复制 `docs/skill-template/` 为 `skills/<技能名>/`，目录名用小写 kebab-case。
 2. 填写 `SKILL.md` 的 frontmatter：`name` 必须与目录名一致，`description` 写清触发场景。
 3. 脚本放 `scripts/`，模板放 `assets/`，在 `SKILL.md` 中用相对路径引用。
 4. 运行校验：
