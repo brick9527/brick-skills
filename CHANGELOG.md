@@ -24,6 +24,21 @@
 
 ---
 
+## [0.6.0] - 2026-12-21
+
+### Added
+- 新增技能 `doc-to-md` v0.1.0：PDF / Word / Excel 原文转录为 Obsidian Markdown。核心流程为「先粗看 → 带选项交互对齐 → 复述对齐结论并经用户确认 → 分批转录 → 不确定项清单 → 图片索引 → 程序化质检」，硬规则为"先转录后理解、只转录不改写、不确定不猜"；定位口径按格式区分（PDF 物理页 / Word 章节段号 / Excel Sheet+单元格），并禁止 Word、Excel 产物出现编造页码
+- `references/pdf-to-md.md`、`references/docx-to-md.md`、`references/xlsx-to-md.md`：三份四段式转录模板（主提示词 → 不确定项登记 → 图片索引 → 质量检查），由 `input/` 下的提示词模板整理而来
+- `scripts/source_profile.py`：统计源文件画像（PDF 页数与目录、DOCX 标题/段落/表格/图片/脚注/批注/修订/文本框、XLSX 各 sheet 行列与合并/公式/批注/隐藏内容/图表），`--json` 落盘供对账；零第三方依赖即可运行（docx 用标准库 zip+XML，pdf/xlsx 可选 `pypdf`/`openpyxl` 取精确值）
+- `scripts/check_output.py`：校验产物命名、frontmatter 必填字段、双链可解析性、Markdown 表格列数、PDF 页覆盖缺口与重复、占位符残留、Word/Excel 页码引用；只报问题不改文件
+- `assets/templates/`：frontmatter 样板、对齐结论复述模板、三种格式的不确定项清单表头
+
+### Changed
+- README 技能清单、安装示例与仓库结构树补充 doc-to-md
+- `.claude-plugin/marketplace.json` 登记 doc-to-md，仓库版本升至 0.6.0
+
+---
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

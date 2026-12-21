@@ -9,6 +9,7 @@
 | [doc-governance](skills/doc-governance) | 项目文档全生命周期治理：编号排序、版本留痕、多格式归档、根目录索引、AGENTS.md 同步检查 | 0.1.6 |
 | [de-ai-rewrite](skills/de-ai-rewrite) | 去除文本 AI 味：只改说法不改事实，删套话、补细节，按三列对照输出；含例子库与机械核对脚本 | 1.2.2 |
 | [project-archive-audit](skills/project-archive-audit) | 豆包项目归档梳理：按会话与项目状态核对归档，给已归档文件夹追加 `[已归档]` 标注；只改名不动内部文件 | 0.1.0 |
+| [doc-to-md](skills/doc-to-md) | PDF / Word / Excel 原文转录为 Obsidian Markdown：只转录不改写、定位口径分格式、不确定项单独成清单；含源文件画像与产物校验脚本 | 0.1.0 |
 
 ## 快速开始
 
@@ -19,6 +20,7 @@
 /plugin install doc-governance@brick-skills
 /plugin install de-ai-rewrite@brick-skills
 /plugin install project-archive-audit@brick-skills
+/plugin install doc-to-md@brick-skills
 ```
 
 ### 方式二：复制目录安装
@@ -58,10 +60,15 @@ brick-skills/
 │   │   ├── SKILL.md
 │   │   ├── references/         # 例子库、原始提示词归档
 │   │   └── scripts/
-│   └── project-archive-audit/
-│       ├── SKILL.md            # 归档判定规则与执行流程
-│       ├── scripts/            # 会话扫描、幂等改名与报告脚本
-│       └── assets/             # 决策文件模板
+│   ├── project-archive-audit/
+│   │   ├── SKILL.md            # 归档判定规则与执行流程
+│   │   ├── scripts/            # 会话扫描、幂等改名与报告脚本
+│   │   └── assets/             # 决策文件模板
+│   └── doc-to-md/
+│       ├── SKILL.md            # 转录流程与各格式硬规则对照
+│       ├── references/         # PDF / Word / Excel 三份四段式转录模板
+│       ├── scripts/            # 源文件画像、产物校验
+│       └── assets/             # frontmatter、对齐结论、不确定项清单模板
 ├── template/                   # 新建技能模板
 ├── scripts/                    # 仓库级工具（不随技能分发）
 │   ├── validate_skills.py      # 结构、frontmatter、marketplace 一致性校验
