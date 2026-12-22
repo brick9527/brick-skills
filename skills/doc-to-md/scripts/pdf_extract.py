@@ -684,7 +684,8 @@ def main() -> int:
 
     pages_detail: list[dict] = []
     seen_pages: set[int] = set()
-    empty_pages: list[int] = []
+    blank_pages: list[int] = []
+    image_only_pages: list[int] = []
     two_col_pages: list[int] = []
     total_chars = total_tables = total_images = total_headings = 0
 
@@ -702,8 +703,13 @@ def main() -> int:
             total_tables += len(info['tables'])
             total_images += len(info['images'])
             total_headings += len(info['headings'])
-            if info['chars'] < 30 and not info['tables'] and not info['images']:
-                empty_pages.append(index)
+            # 空白页：彻底无文字（标题页只有一行标题不算空白）、无表格、无图片；
+            # 图片页：无文字但含图片（疑似扫描页）
+            if info['chars'] == 0 and not info['tables']:
+                if info['images']:
+                    image_only_pages.append(index)
+                else:
+                    blank_pages.append(index)
             if info['two_col_suspect']:
                 two_col_pages.append(index)
             pages_detail.append({
@@ -724,20 +730,38 @@ def main() -> int:
                 consume(part)
 
     pages_detail.sort(key=lambda item: item['page'])
-    empty_pages.sort()
+    blank_pages.sort()
+    image_only_pages.sort()
     two_col_pages.sort()
     missing_pages = [p for p in range(1, total_pages + 1) if p not in seen_pages]
     if missing_pages:
         preview = ', '.join(f'P{n}' for n in missing_pages[:20])
         warnings.append(f'以下页未产出抽取结果（进程可能异常退出）：{preview}，请重跑或人工核对。')
 
-    if empty_pages:
-        preview = ', '.join(f'P{n}' for n in empty_pages[:20])
-        more = f' 等共 {len(empty_pages)} 页' if len(empty_pages) > 20 else ''
-        warnings.append(f'疑似无文本层页（扫描页或空白页）：{preview}{more}。扫描页需先 OCR 再转录。')
+    if blank_pages:
+        preview = ', '.join(f'P{n}' for n in blank_pages[:20])
+        more = f' 等共 {len(blank_pages)} 页' if len(blank_pages) > 20 else ''
+        warnings.append(f'空白页（无文字、表格与图片）：{preview}{more}。空白页不写入正文，'
+                        '请在不确定项清单「低风险推断」区逐页记一条（如 P8 空白页已省略）。')
+    if image_only_pages:
+        preview = ', '.join(f'P{n}' for n in image_only_pages[:20])
+        more = f' 等共 {len(image_only_pages)} 页' if len(image_only_pages) > 20 else ''
+        warnings.append(f'疑似扫描页 / 整页图片页（文本层几乎为空）：{preview}{more}。'
+                        '扫描页需先 OCR 出文本层再转录；仅含图片的页请人工确认处理方式。')
     if two_col_pages:
         warnings.append(f'疑似双栏排版页：{", ".join(f"P{n}" for n in two_col_pages[:20])}，'
                         '脚本按单栏顺序抽取，阅读顺序可能串行，归并时请核对。')
+
+    # 图片索引是否值得生成：全书 0 图，或疑似图片型 PDF（绝大多数页无文本、只剩图片）
+    image_only_pdf = (total_pages > 0 and total_images > 0
+                      and (len(image_only_pages) + len(blank_pages)) >= max(1, int(total_pages * 0.8)))
+    if total_images == 0:
+        image_index_needed, image_index_skip_reason = False, '全书无图片'
+    elif image_only_pdf:
+        image_index_needed, image_index_skip_reason = False, '疑似图片型 PDF（扫描件），需先 OCR'
+        warnings.append('疑似图片型 PDF（绝大多数页无文本层）：不生成图片索引，应先 OCR 出文本层再回来转录。')
+    else:
+        image_index_needed, image_index_skip_reason = True, ''
 
     draft_header = (
         '<!-- 底稿由 scripts/pdf_extract.py 自动抽取，供章节归并校对使用；'
@@ -745,10 +769,14 @@ def main() -> int:
         f'<!-- source: {pdf_path.name} | pages: {total_pages} | '
         f'generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} -->\n\n'
     )
-    # 逐页读盘拼 draft.md，峰值内存只占一页底稿
+    blank_set = set(blank_pages)
+    # 逐页读盘拼 draft.md，峰值内存只占一页底稿；空白页只留省略标记，不产生正文
     with open(draft_dir / 'draft.md', 'w', encoding='utf-8') as fh:
         fh.write(draft_header)
         for index in range(1, total_pages + 1):
+            if index in blank_set:
+                fh.write(f'<!-- page {index} (blank page, omit from manuscript) -->\n\n')
+                continue
             page_file = pages_dir / f'p{index:04d}.md'
             content = page_file.read_text(encoding='utf-8').rstrip('\n') if page_file.exists() else ''
             fh.write(f'<!-- page {index} -->\n\n{content}\n')
@@ -771,8 +799,12 @@ def main() -> int:
             'headings': total_headings,
             'tables': total_tables,
             'images': total_images,
-            'empty_pages': empty_pages,
+            'blank_pages': blank_pages,
+            'image_only_pages': image_only_pages,
             'two_col_pages': two_col_pages,
+            'has_images': total_images > 0,
+            'image_index_needed': image_index_needed,
+            'image_index_skip_reason': image_index_skip_reason,
         },
         'warnings': warnings,
         'removed_repeated_lines': sorted(repeated_text)[:50],
@@ -791,6 +823,8 @@ def main() -> int:
     print(f'  标题 {total_headings} 个 | 表格 {total_tables} 张 | 图片 {total_images} 张 | 字符 {total_chars}')
     print(f'  图片目录：{attach_dir}')
     print(f'  耗时 {elapsed:.2f}s（{total_pages / elapsed:.1f} 页/秒，并行进程 {workers}）')
+    print(f'  图片索引：{"需要" if image_index_needed else "跳过（" + image_index_skip_reason + "）"}'
+          f' | 空白页 {len(blank_pages)} 页')
     for note in worker_notes:
         print(f'  · {note}')
     for w in warnings:
